@@ -5,13 +5,12 @@ import dotenv from "dotenv";
 import path from "path";
 
 import { createWindow } from "./data/utils";
-import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain } from "electron";
 import { autoUpdater } from "electron-updater";
 import isDev from "electron-is-dev";
 import frida from "frida";
 import { existsSync, readFileSync } from "fs";
-import { adb, attachProcess, autoConnectAdb, checkFridaPerm, connectFrida, connectAdbDevice, executeProcess, fileExist, fileName, fridaServerBin, getArch, getUrl, pushFile, startFrida } from "./data/frida";
-import { loginPixel, defaultWebUrl } from "./data/auth";
+import { adb, attachProcess, autoConnectAdb, checkFridaPerm, connectFrida, connectAdbDevice, executeProcess, fileExist, fileName, fridaServerBin, getArch, getUrl, isFridaServerRunning, pushFile, startFrida } from "./data/frida";
 import { exec } from "child_process";
 import { createServer as createPixelServer } from "./core/server";
 import type { ServerFacade } from "./core/server";
@@ -107,7 +106,7 @@ const getExceptNums = async (): Promise<number[]> => [];
 // main app events
 app.on("ready", async () => {
     main = createWindow("main", 380, 620, true, {
-        title: `はぐるま v${app.getVersion()}`,
+        title: `Gits v${app.getVersion()}`,
         maximizable: false,
         fullscreenable: false,
         fullscreen: false,
@@ -164,8 +163,8 @@ app.on("ready", async () => {
 
     const sendPostUpdate = () => {
         if(main.isDestroyed()) return;
-        const bypass = process.env.PIXEL_DEV_BYPASS_AUTH === 'true';
-        main.webContents.send(bypass ? "enter" : "updater-done");
+        // Login was removed — enter the app directly once the update check settles.
+        main.webContents.send("enter");
     };
 
     autoUpdater.on("error", (err) => {
@@ -179,23 +178,6 @@ app.on("ready", async () => {
 
     autoUpdater.on("update-not-available", () => {
         sendPostUpdate();
-    });
-
-    // haguruma.web authentication (operator ID + password)
-    ipcMain.handle("auth:login", async (_e, payload: { id?: string; password?: string }) => {
-        try {
-            const id = (payload?.id || '').trim();
-            const password = payload?.password || '';
-            if(!id || !password) return { ok: false, error: 'ID / Password required' };
-            return await loginPixel(id, password);
-        } catch (err:any) {
-            Logger.error("auth:login error", err);
-            return { ok: false, error: err?.message || 'login error' };
-        }
-    });
-    ipcMain.on("open-web", () => {
-        const url = process.env.HAGURUMA_WEB_URL || process.env.PIXEL_WEB_URL || defaultWebUrl;
-        shell.openExternal(url).catch(err => Logger.error("openExternal error", err));
     });
 
     // web server (create after windows + state function exist)
@@ -327,6 +309,14 @@ app.on("ready", async () => {
             }
             const perm = await checkFridaPerm(adbId, filename);
             if(!perm){ state("server", "error", "Frida permissions denied"); return false; }
+            // Avoid spawning a second frida-server on top of a running one: the
+            // duplicate fails to bind its port and trips the crash handler,
+            // flipping the whole connect flow to "error" even though a healthy
+            // server is already up (common on repeated auto-connect / reconnect).
+            if(await isFridaServerRunning(adbId)) {
+                state("server", "active", "Frida server already running");
+                return true;
+            }
             if(!await startFrida(adbId, filename, () => state("server", "error", "Frida server crashed"))) {
                 state("server", "error", "Failed to start frida server");
                 return false;
@@ -560,6 +550,7 @@ app.on("ready", async () => {
                                 ipcMain.on("ctm-castle-choco", (e) => script.post(['ctm-castle-choco']));
                                 ipcMain.on("ctm-mountain-milk", (e) => script.post(['ctm-mountain-milk']));
                                 ipcMain.on("ctm-mountain-choco", (e) => script.post(['ctm-mountain-choco']));
+                                ipcMain.on("unlock-costumes", (e, cid: number) => script.post(['unlock-costumes', cid]));
                                 ipcMain.on("execute-cmd", (e, data:string) => script.post(['execute-cmd', data]));
                                 if(isDev) {
                                     ipcMain.on("get-ranges", (e, data:string) => script.post(['get-ranges', data]));
@@ -600,6 +591,7 @@ app.on("ready", async () => {
                                 ipcMain.removeAllListeners("get-ranges");
                                 ipcMain.removeAllListeners("find-ranges");
                                 ipcMain.removeAllListeners("execute-cmd");
+                                ipcMain.removeAllListeners("unlock-costumes");
                                 emitter.removeAllListeners("gyro");
                                 emitter.removeAllListeners("execute-macro");
                                 exp = null;
