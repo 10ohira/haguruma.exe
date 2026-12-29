@@ -105,6 +105,18 @@ const lan:{[key:string]:{[key:string]:string}} = {
         'ja':'セッション',
         'zh':'会话',
     },
+    'emulator-mode':{
+        'en':'Emulator Mode (BlueStacks)',
+        'ko':'에뮬레이터 모드 (블루스택)',
+        'ja':'エミュレータモード (BlueStacks)',
+        'zh':'模拟器模式 (BlueStacks)',
+    },
+    'stealth':{
+        'en':'Stealth',
+        'ko':'스텔스',
+        'ja':'ステルス',
+        'zh':'隐身',
+    },
     'auto-connect':{
         'en':'Auto Connect (1-Click)',
         'ko':'한 번에 연결',
@@ -1412,6 +1424,16 @@ ipcRenderer.on('serial', (e, serial:string) => {
 ipcRenderer.send('serial', $i('serial').value);
 $i('serial').addEventListener('change', () => {ipcRenderer.send('serial', $i('serial').value);});
 $i('cookie').addEventListener('change', () => {ipcRenderer.send('cookie', $i('cookie').value);});
+
+// Emulator mode toggle — show/hide stealth status row and notify main process
+const emuCheck = $i('emulator-mode') as HTMLInputElement;
+emuCheck.addEventListener('change', () => {
+    ipcRenderer.send('emulator-mode', emuCheck.checked);
+    const vis = emuCheck.checked ? 'remove' : 'add';
+    $_('state-stealth').classList[vis]('hide');
+    $_('stealth-label').classList[vis]('hide');
+    $_('state-stealth-log').classList[vis]('hide');
+});
 
 $_('auto-connect').addEventListener('click', () => {ipcRenderer.send('serial', $i('serial').value); ipcRenderer.send('auto-connect');});
 $_('connect-adb').addEventListener('click', () => {ipcRenderer.send('connect-adb', $i('serial').value, true);});

@@ -65,6 +65,10 @@
             <div>
                 <input class="config w-full text-center" type="text" id="serial" data-lang-ph="serial" value="127.0.0.1:5555">
             </div>
+            <div style="display:flex;align-items:center;gap:8px;padding:4px 0;">
+                <input type="checkbox" id="emulator-mode" style="width:18px;height:18px;cursor:pointer;">
+                <label for="emulator-mode" data-lang="emulator-mode" style="cursor:pointer;font-size:13px;"></label>
+            </div>
             <button class="w-full" id="auto-connect" data-lang="auto-connect"></button>
             <p id="auto-connect-hint" class="w-full text-center text-sm text-neutral-400" data-lang="auto-connect-hint"></p>
             <div>
@@ -81,6 +85,11 @@
                 <div id="state-frida" class="state"></div>
                 <div data-lang="frida"></div>
                 <div id="state-frida-log" class="log"></div>
+            </div>
+            <div>
+                <div id="state-stealth" class="state hide"></div>
+                <div data-lang="stealth" class="hide" id="stealth-label"></div>
+                <div id="state-stealth-log" class="log hide"></div>
             </div>
             <div>
                 <div id="state-session" class="state"></div>
