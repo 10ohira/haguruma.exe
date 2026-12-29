@@ -26,6 +26,7 @@ const delay = (ms:number):Promise<void> => new Promise(resolve => setTimeout(res
 const process_name = 'com.gameparadiso.milkchoco';
 const frida_version = '16.4.10';
 const agentPath = isDev ? path.join(__dirname, './../public/scripts/', 'agent.js') : path.join(__dirname, './../../public/scripts/', 'agent.js');
+const stealthPath = isDev ? path.join(__dirname, './../public/scripts/', 'stealth.js') : path.join(__dirname, './../../public/scripts/', 'stealth.js');
 if(!existsSync(agentPath)) {
     Logger.error("Failed to open agent file");
     process.exit(1);
@@ -33,6 +34,16 @@ if(!existsSync(agentPath)) {
 
 // Read agent script and strip everything up to the sentinel line "cut"; to avoid leaking helpers/types
 const rawAgentScript = readFileSync(agentPath, 'utf8').toString();
+
+// Stealth script for emulator mode (optional — file may not exist yet)
+let stealthScript = '';
+if (existsSync(stealthPath)) {
+    const rawStealth = readFileSync(stealthPath, 'utf8').toString();
+    const sCutIdx1 = rawStealth.indexOf('"cut";');
+    const sCutIdx2 = sCutIdx1 < 0 ? rawStealth.indexOf("'cut';") : sCutIdx1;
+    const sMarker = sCutIdx1 < 0 ? "'cut';" : '"cut";';
+    stealthScript = sCutIdx2 >= 0 ? rawStealth.slice(sCutIdx2 + sMarker.length) : rawStealth;
+}
 let agentScript = rawAgentScript;
 const cutIdx1 = rawAgentScript.indexOf('"cut";');
 const cutIdx2 = cutIdx1 < 0 ? rawAgentScript.indexOf("'cut';") : cutIdx1;
@@ -74,6 +85,7 @@ let serial:string = "127.0.0.1:5555";
 let adbId:string = '';
 let fridaDevice:frida.Device = null;
 let cookie:string = '';
+let emulatorMode:boolean = false;
 let exp:frida.ScriptExports = null;
 let cheats:Cheats = {};
 let config:Config = {};
@@ -223,6 +235,7 @@ app.on("ready", async () => {
     ipcMain.on("get-config", (e) => {e.returnValue = config;});
     ipcMain.on('serial', (e, s:string) => {serial = s});
     ipcMain.on('cookie', (e, c:string) => {cookie = c});
+    ipcMain.on('emulator-mode', (e, enabled:boolean) => {emulatorMode = enabled});
     ipcMain.on("keybind", (e, id, key) => {
         keybinds[id] = key;
         emitter.emit("keybind", id, key);
@@ -431,7 +444,7 @@ app.on("ready", async () => {
                     state("session", "error", "Session disposed");
                     dispose();
                 },
-                false // useEmulator
+                emulatorMode // useEmulator
             )
         } catch (err){
             Logger.error("Cookie error", err);
@@ -441,8 +454,38 @@ app.on("ready", async () => {
 
     ipcMain.on("start-agent", async (e) => {
         if(!fridaDevice) return state("session", "error", "Frida not connected");
-        state("session", "pending", "Starting agent");
+        state("session", "pending", emulatorMode ? "Starting agent (emulator mode)" : "Starting agent");
         let found:boolean = false;
+
+        // In emulator mode, spawn the process and load stealth hooks first
+        // so environment checks are intercepted before XIGNCODE3 initializes.
+        let stealthPid: number | null = null;
+        if (emulatorMode && stealthScript) {
+            try {
+                state("session", "pending", "Loading stealth hooks...");
+                const pid = await fridaDevice.spawn([process_name]);
+                const stSession = await fridaDevice.attach(pid, { realm: frida.Realm.Emulated });
+                const stScript = await stSession.createScript(stealthScript);
+                stScript.message.connect((message: frida.Message) => {
+                    if (message.type === 'send') {
+                        const [channel, ...args] = [...message.payload];
+                        if (channel === 'stealth') state("session", "pending", args[0]);
+                        if (channel === 'stealth-error') Logger.warn(`Stealth: ${args[0]}`);
+                    }
+                });
+                await stScript.load();
+                // Keep the process suspended — the bypass executeProcess below
+                // will resume it after XIGNCODE hooks are in place.
+                stealthPid = pid;
+                state("session", "pending", "Stealth hooks loaded");
+                await delay(500);
+            } catch (err) {
+                Logger.error("Stealth load error", err);
+                state("session", "error", "Failed to load stealth hooks");
+                return;
+            }
+        }
+
         try{
             const [bpDispose, byScript, bpPid] = await executeProcess(process_name, fridaDevice,
                 `Java.perform(() => {
@@ -602,7 +645,7 @@ app.on("ready", async () => {
                                 state("session", "error", "Session disposed");
                                 dispose();
                             },
-                            true // useEmulator
+                            emulatorMode // useEmulator
                         )
                         commander.init(script);
                     }
@@ -613,7 +656,7 @@ app.on("ready", async () => {
                 () => {
                     state("session", "error", "Session disposed");
                     bpDispose();
-                }, false // useEmulator
+                }, emulatorMode // useEmulator — first spawn uses native realm even on emulator
             );
         } catch (err){
             Logger.error("Agent error", err);
