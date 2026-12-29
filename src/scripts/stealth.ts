@@ -24,7 +24,7 @@ const STEALTH_CONFIG = {
     // "ro.boot.qemu": null,  // null = pretend property doesn't exist
     // "init.svc.qemu-props": null,
     // "ro.kernel.qemu": null,
-    spoofProperties: {} as {[key:string]: string | null},
+    spoofProperties: {} as Record<string, string | null>,
 
     // TODO: Add Build field overrides (must match a real device)
     // "BOARD": "sdm845",
@@ -34,7 +34,7 @@ const STEALTH_CONFIG = {
     // "PRODUCT": "crownltexx",
     // "BRAND": "samsung",
     // "FINGERPRINT": "samsung/crownltexx/crownlte:...",
-    spoofBuild: {} as {[key:string]: string},
+    spoofBuild: {} as Record<string, string>,
 
     // TODO: Fake /proc/cpuinfo content (copy from a real ARM device)
     fakeCpuinfo: "",
@@ -49,7 +49,7 @@ const STEALTH_CONFIG = {
         // "libhoudini",
         // "ndk_translation",
         // "libnb",
-    ],
+    ] as string[],
 
     // Substrings to block from file access (fopen/open)
     // Returns ENOENT for files matching these patterns
@@ -59,7 +59,7 @@ const STEALTH_CONFIG = {
         // "/dev/goldfish_pipe",
         // "/sys/module/vboxguest",
         // "bluestacks",
-    ],
+    ] as string[],
 };
 
 // ============================================================================
